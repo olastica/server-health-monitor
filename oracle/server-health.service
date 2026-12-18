@@ -1,0 +1,33 @@
+[Unit]
+Description=Report server health to the external heartbeat monitor
+Wants=network-online.target
+After=network-online.target chrony.service
+
+[Service]
+Type=oneshot
+EnvironmentFile=/etc/server-health/server-health.env
+LoadCredential=token:/etc/server-health/token
+ExecStart=/usr/bin/python3 /usr/local/lib/server-health/server-health.py
+TimeoutStartSec=2min
+
+# Run as a throwaway unprivileged user with a locked-down sandbox.
+DynamicUser=yes
+NoNewPrivileges=yes
+CapabilityBoundingSet=
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectKernelLogs=yes
+ProtectControlGroups=yes
+ProtectClock=yes
+ProtectHostname=yes
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
+RestrictNamespaces=yes
+RestrictRealtime=yes
+RestrictSUIDSGID=yes
+LockPersonality=yes
+MemoryDenyWriteExecute=yes
+SystemCallArchitectures=native
