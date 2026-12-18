@@ -1,4 +1,4 @@
-# server-health
+# server-health-monitor
 
 A small external heartbeat monitor for a Linux server. It alerts by email when:
 
