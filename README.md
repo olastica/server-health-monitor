@@ -7,14 +7,16 @@ A small external heartbeat monitor for a Linux server. It alerts by email when:
 - an apt/dpkg/unattended-upgrade process has been running too long (default 2 h)
 - chrony isn't synchronised, or the clock offset exceeds 1 s
 - a reboot is pending (warning)
-- **no heartbeat arrives at all** (server down, network down, or the script stopped)
+- **no heartbeat arrives at all** (server down, network down, or the agent stopped)
+
+It also sends a **weekly summary**, so a failure of the monitor itself is noticed.
 
 It was built after a hung daily update job silently blocked security updates for
 seven months.
 
 ```text
- Monitored server                           Shared hosting (separate provider)
- ────────────────                           ──────────────────────────────────
+ Monitored server (agent)                   Separate host (receiver)
+ ────────────────────────                   ────────────────────────
  server-health.py  ── hourly HTTPS POST ──► public_html/hb/ping.php  (token-protected)
  (systemd timer)                               │
                                                ▼
@@ -25,45 +27,66 @@ seven months.
                                                │
                                                ▼
                                             email: STALE / FAIL / WARN / RECOVERED
+                                                   + weekly summary
 ```
 
 ## Design notes
 
-- **External by design:** the monitor runs with a different provider, so it still
-  alerts if the monitored server disappears entirely.
-- **Dead man's switch:** silence is an alert. A broken script, timer or network
+- **External by design:** the receiver runs on a different host, ideally with a
+  different provider, so it still alerts if the monitored server disappears.
+- **Dead man's switch:** silence is an alert. A broken agent, timer or network
   is caught the same way as a real failure.
-- **Token auth:** the server sends a random 256-bit token in `X-Heartbeat-Token`.
+- **Monitoring the monitor:** a weekly summary email; if it stops arriving, the
+  receiver itself needs attention.
+- **Token auth:** the agent sends a random 256-bit token in `X-Heartbeat-Token`.
   The receiver stores only its SHA-256 hash and compares with `hash_equals`.
-- **Private storage:** state and config live outside `public_html`.
-- **Least privilege:** the systemd service runs as a throwaway `DynamicUser` in a
+- **Private storage:** receiver config and state live outside the web root.
+- **Least privilege:** the agent runs as a throwaway systemd `DynamicUser` in a
   locked-down sandbox and receives the token via `LoadCredential`.
 - **No alert spam:** one email per new problem, a daily reminder while it
   persists, and one recovery email.
 
+## Requirements
+
+| Component | Needs |
+|---|---|
+| **Agent** (monitored server) | Ubuntu/Debian with systemd, Python 3, chrony, unattended-upgrades |
+| **Receiver** (separate host) | PHP 8.1+, HTTPS, cron, outbound email (PHP `mail()`) |
+
+The receiver works on typical shared hosting (tested on a cPanel/hPanel-style
+host), a small VPS, or any web server with PHP and cron.
+
 ---
 
-## Setup: shared hosting (Hostinger)
+## Setup: receiver
 
-Paths below assume Hostinger's layout:
-`/home/<user>/domains/<your-domain>/public_html`.
+The layout below assumes a web root called `public_html`, with a private folder
+**next to it** (not inside it):
 
-1. **PHP version:** hPanel → *Advanced → PHP Configuration* → PHP **8.1 or newer**.
-2. **Mailbox for sending:** hPanel → *Emails* → create e.g. `monitor@<your-domain>`.
-3. **Private folder:** in *File Manager*, inside `domains/<your-domain>/`
-   (next to `public_html`, **not inside it**), create `heartbeat-private/` and upload:
-   - `check.php`
-   - `.htaccess`
-   - `config.example.php` → rename to **`config.php`** and fill it in (step 6 below gives the hash).
+```text
+<site folder>/
+├── heartbeat-private/      ← private: config, state, check.php
+└── public_html/            ← web root
+    └── hb/
+        └── ping.php        ← public endpoint
+```
+
+1. **PHP version:** select PHP 8.1 or newer in your hosting panel.
+2. **Sending address:** create a mailbox on a domain hosted with the receiver,
+   e.g. `monitor@<your-domain>`. Mail "from" other domains is often rejected.
+3. **Private folder:** create `heartbeat-private/` next to the web root and upload
+   `check.php`, `.htaccess`, and `config.example.php` renamed to **`config.php`**.
+   Fill it in (the token hash comes from the agent setup below).
 4. **Public endpoint:** create `public_html/hb/` and upload `ping.php` and `.htaccess`.
-5. **Cron:** hPanel → *Advanced → Cron Jobs*:
-   - Type: **PHP** (or *Custom* with `/usr/bin/php` in front)
-   - Command/path: `/home/<user>/domains/<your-domain>/heartbeat-private/check.php`
-   - Schedule: every 15 minutes (`*/15 * * * *`)
+   (Or use a dedicated subdomain and put `ping.php` in its web root.)
+5. **Cron:** run every 15 minutes:
+   ```text
+   */15 * * * *  php /path/to/heartbeat-private/check.php
+   ```
 
-## Setup: monitored server (Ubuntu)
+## Setup: agent (monitored server)
 
-Copy the `oracle/` folder to the server, then from inside it:
+Copy the `agent/` folder to the server, then from inside it:
 
 ```bash
 # Install the script
@@ -77,13 +100,13 @@ sudo chmod 600 /etc/server-health/token
 sudo sha256sum /etc/server-health/token
 ```
 
-**Step 6:** paste the hash (the first part of the output) into `token_sha256` in
-the hosting `config.php`.
+Paste the hash (the first part of the output) into `token_sha256` in the
+receiver's `config.php`. Never copy the token itself anywhere else.
 
 ```bash
 # Configure
 sudo cp server-health.env.example /etc/server-health/server-health.env
-sudo nano /etc/server-health/server-health.env     # set HEARTBEAT_URL
+sudo nano /etc/server-health/server-health.env     # set HEARTBEAT_URL and SERVER_LABEL
 
 # Check the stamp files exist (names vary slightly between releases)
 ls -l /var/lib/apt/periodic/
@@ -108,7 +131,11 @@ systemctl list-timers 'server-health*'
   return `{"result":"method not allowed"}` (HTTP 405).
 - **Heartbeat:** after `systemctl start server-health.service`, `heartbeat.json`
   should appear in `heartbeat-private/data/`.
-- **Email:** run `php check.php --test-email` (SSH), or temporarily add
-  `--test-email` to the cron command. Check your spam folder the first time.
+- **Email:** `php check.php --test-email`. Check your spam folder the first time.
+- **Weekly summary:** `php check.php --test-summary`.
 - **Stale alert:** `sudo systemctl stop server-health.timer`, wait ~2.5 h,
   confirm the STALE email, then start the timer again and confirm RECOVERED.
+
+## Licence
+
+MIT. See [LICENSE](LICENSE).

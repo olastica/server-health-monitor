@@ -148,7 +148,7 @@ if ($forceSummary || $dueNow) {
         . $alertsText . "\n"
         . $checksText . "\n"
         . "If this email stops arriving on schedule, check the monitor itself\n"
-        . "(Hostinger cron job and mail delivery).\n";
+        . "(receiver cron job and mail delivery).\n";
 
     if (send_mail($config, '[server-health] Weekly summary: ' . strtoupper($condition) . " ({$host})", $body)) {
         if (!$forceSummary) {

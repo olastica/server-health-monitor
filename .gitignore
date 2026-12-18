@@ -1,8 +1,8 @@
 # Never commit secrets or runtime state
-hostinger/heartbeat-private/config.php
-hostinger/heartbeat-private/data/
-oracle/server-health.env
-oracle/token
+receiver/heartbeat-private/config.php
+receiver/heartbeat-private/data/
+agent/server-health.env
+agent/token
 
 # Python bytecode
 __pycache__/

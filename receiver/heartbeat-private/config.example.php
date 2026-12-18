@@ -3,7 +3,7 @@
 // This folder must be OUTSIDE public_html.
 return [
     // SHA-256 of the shared token (never store the token itself here).
-    // Generate on the Oracle server:  sudo sha256sum /etc/server-health/token
+    // Generate on the monitored server:  sudo sha256sum /etc/server-health/token
     'token_sha256' => 'PASTE_SHA256_HEX_HERE',
 
     // Where heartbeat and alert state are stored.
@@ -21,7 +21,7 @@ return [
     'weekly_summary_hour' => 8,
 
     // Email addresses. alert_from should be a mailbox on a domain hosted
-    // in this Hostinger account, or mail may be rejected or marked as spam.
+    // on the receiver host, or mail may be rejected or marked as spam.
     'alert_to'   => 'you@example.com',
-    'alert_from' => 'monitor@your-hostinger-domain.com',
+    'alert_from' => 'monitor@your-receiver-domain.com',
 ];
